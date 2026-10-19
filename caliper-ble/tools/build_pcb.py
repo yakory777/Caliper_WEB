@@ -173,7 +173,7 @@ for i in range(4):
 # ---- GND pour on bottom ------------------------------------------------------
 zone = pcbnew.ZONE(board)
 zone.SetLayer(pcbnew.B_Cu)
-zone.SetNet(nets["/GND"])
+zone.SetNet(nets.get("GND") or nets["/GND"])  # power symbol / old local label
 zone.SetZoneName("GND_bottom")
 zone.SetLocalClearance(MM(0.3))
 zone.SetMinThickness(MM(0.25))
