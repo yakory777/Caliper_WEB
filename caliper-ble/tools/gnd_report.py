@@ -38,7 +38,7 @@ for name in sorted({i[0] for i in islands}):
             pcbnew.ToMM(bb.GetWidth()), pcbnew.ToMM(bb.GetHeight())))
 
 conn = board.GetConnectivity()
-gnd = max(board.GetNetcodeFromNetname("GND"), board.GetNetcodeFromNetname("/GND"))  # -1 if absent
+gnd = (board.FindNet("GND") or board.FindNet("/GND")).GetNetCode()  # power symbol / old local label
 print("GND pads:")
 for fp in board.GetFootprints():
     for pad in fp.Pads():

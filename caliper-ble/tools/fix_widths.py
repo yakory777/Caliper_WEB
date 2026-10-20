@@ -7,7 +7,7 @@ import sys
 import pcbnew
 
 MM = pcbnew.FromMM
-POWER = {"/VBUS", "/BAT", "/3V3"}  # Power net class, 0.4 mm; everything else 0.2 mm
+POWER = {"VBUS", "+BATT", "+3V3"}  # Power net class, 0.4 mm; everything else 0.2 mm
 CLEARANCE = MM(0.2)
 MIN_W = MM(0.2)
 STEP = MM(0.025)

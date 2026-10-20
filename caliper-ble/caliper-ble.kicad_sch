@@ -7386,7 +7386,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Espressif:ESP32-C3-MINI-1_HandSoldering"
+		(property "Footprint" "Espressif:ESP32-C3-MINI-1"
 			(at 355.6 35.56 0)
 			(effects
 				(font

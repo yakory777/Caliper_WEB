@@ -522,15 +522,15 @@
     "netclass_patterns": [
       {
         "netclass": "Power",
-        "pattern": "/VBUS"
+        "pattern": "VBUS"
       },
       {
         "netclass": "Power",
-        "pattern": "/BAT"
+        "pattern": "+BATT"
       },
       {
         "netclass": "Power",
-        "pattern": "/3V3"
+        "pattern": "+3V3"
       }
     ]
   },

@@ -770,11 +770,11 @@
       (tstamps "7174e6b7-6bd0-4598-902c-967c4b17dfca"))
     (comp (ref "U4")
       (value "ESP32-C3-MINI-1")
-      (footprint "Espressif:ESP32-C3-MINI-1_HandSoldering")
+      (footprint "Espressif:ESP32-C3-MINI-1")
       (datasheet "https://www.espressif.com/sites/default/files/documentation/esp32-c3-mini-1_datasheet_en.pdf")
       (description "ESP32-C3-MINI-1 family is an ultra-low-power MCU-based SoC solution that supports 2.4 GHz Wi-Fi and Bluetooth®Low Energy (Bluetooth LE).")
       (fields
-        (field (name "Footprint") "Espressif:ESP32-C3-MINI-1_HandSoldering")
+        (field (name "Footprint") "Espressif:ESP32-C3-MINI-1")
         (field (name "Datasheet") "https://www.espressif.com/sites/default/files/documentation/esp32-c3-mini-1_datasheet_en.pdf")
         (field (name "Description") "ESP32-C3-MINI-1 family is an ultra-low-power MCU-based SoC solution that supports 2.4 GHz Wi-Fi and Bluetooth®Low Energy (Bluetooth LE)."))
       (libsource (lib "Espressif") (part "ESP32-C3-MINI-1") (description "ESP32-C3-MINI-1 family is an ultra-low-power MCU-based SoC solution that supports 2.4 GHz Wi-Fi and Bluetooth®Low Energy (Bluetooth LE)."))
