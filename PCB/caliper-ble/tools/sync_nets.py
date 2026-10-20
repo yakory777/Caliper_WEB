@@ -40,6 +40,8 @@ for fp in footprints:
             renames.setdefault(old, set()).add(new)
         pad.SetNet(net(new) if new else board.FindNet(""))
 
+# a net that still exists in the netlist only lost some pins (e.g. swapped connector pins)
+renames = {o: n for o, n in renames.items() if o not in set(pins.values())}
 for old, new in renames.items():
     if len(new) != 1:
         raise RuntimeError(f"net {old} split into {sorted(new)}")

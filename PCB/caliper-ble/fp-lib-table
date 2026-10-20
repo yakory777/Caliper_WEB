@@ -1,4 +1,5 @@
 (fp_lib_table
   (version 7)
   (lib (name "Espressif")(type "KiCad")(uri "${KIPRJMOD}/libs/Espressif.pretty")(options "")(descr ""))
+  (lib (name "Caliper")(type "KiCad")(uri "${KIPRJMOD}/libs/Caliper.pretty")(options "")(descr "Project footprints"))
 )

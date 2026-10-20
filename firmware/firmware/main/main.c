@@ -1,6 +1,7 @@
-/* BLE-штангенциркуль: чтение пакетов считывателя, джойстик, передача по BLE (Nordic UART).
+/* BLE-штангенциркуль: чтение пакетов считывателя, экран, джойстик, передача по BLE (Nordic UART).
  *
  * Все модули шлют события в одну очередь, здесь они обрабатываются по очереди.
+ * Показания выводятся на экран независимо от того, подключён ли ПК.
  * Команды с ПК (символ в RX-характеристику):
  *   Z обнулить   C сбросить обнуление   U мм/дюймы   A автоотправка вкл/выкл
  *   G отправить сейчас   B батарея   ? статус
@@ -13,7 +14,9 @@
 #include "ble_nus.h"
 #include "caliper.h"
 #include "config.h"
+#include "display.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "events.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -23,12 +26,18 @@
 
 static const char *TAG = "main";
 
+#define BATTERY_PERIOD_US (30LL * 1000000)
+
 static QueueHandle_t s_events;
 static settings_t s_set;
 static int32_t s_cur_cmm;     /* последнее значение со штангенциркуля */
 static bool s_have_value;
-static int32_t s_last_sent = INT32_MIN;
+static int32_t s_last_sent = INT32_MIN;   /* что последним ушло по BLE */
+static int32_t s_last_shown = INT32_MIN;  /* что последним показано на экране */
 static uint32_t s_unit_warned;
+static int s_battery_pct = -1;
+static int64_t s_battery_us;
+static bool s_ble_prev;
 
 static void send_text(const char *s)
 {
@@ -79,6 +88,47 @@ static void save(void)
     }
 }
 
+/* Собирает состояние для экрана. */
+static void ui_refresh(void)
+{
+    bool ble = ble_nus_ready();
+    s_ble_prev = ble;
+
+    display_state_t st = {
+        .have_value = s_have_value,
+        .centi_mm = s_cur_cmm - s_set.offset_cmm,
+        .inch = s_set.use_inch,
+        .ble = ble,
+        .autostream = s_set.autostream,
+        .battery_pct = s_battery_pct,
+    };
+    display_update(&st);
+}
+
+static void read_battery(void)
+{
+    int mv = analog_battery_mv();
+    s_battery_pct = mv < 0 ? -1 : analog_battery_percent(mv);
+    s_battery_us = esp_timer_get_time();
+}
+
+/* Раз в 30 с обновляем заряд, и сразу замечаем подключение/отключение ПК. */
+static void housekeeping(void)
+{
+    bool changed = false;
+    if (esp_timer_get_time() - s_battery_us > BATTERY_PERIOD_US) {
+        read_battery();
+        changed = true;
+    }
+    if (ble_nus_ready() != s_ble_prev) {
+        changed = true;
+        display_wake();
+    }
+    if (changed) {
+        ui_refresh();
+    }
+}
+
 /* Команды с ПК: превращаем в события (выполняется в задаче NimBLE, поэтому быстро). */
 static void on_ble_rx(const uint8_t *data, size_t len)
 {
@@ -111,6 +161,13 @@ static void handle_frame(uint32_t frame)
     s_have_value = true;
 
     int32_t shown = s_cur_cmm - s_set.offset_cmm;
+
+    if (shown != s_last_shown) { /* значение изменилось: обновить экран и разбудить подсветку */
+        s_last_shown = shown;
+        display_wake();
+        ui_refresh();
+    }
+
     if (shown != s_last_sent) {
         ESP_LOGD(TAG, "value %ld (0.01 mm)", (long)shown);
         if (s_set.autostream && ble_nus_ready()) {
@@ -129,73 +186,77 @@ void app_main(void)
     configASSERT(s_events);
 
     ESP_ERROR_CHECK(analog_init());
+    read_battery();
+    ESP_ERROR_CHECK(display_init());
+    ui_refresh();
     ESP_ERROR_CHECK(ble_nus_init(s_events, on_ble_rx));
     ESP_ERROR_CHECK(caliper_init(s_events));
     ESP_ERROR_CHECK(joystick_init(s_events));
 
     ESP_LOGI(TAG, "ready");
 
-    int idle_cycles = 0;
     for (;;) {
         app_event_t ev;
-        if (xQueueReceive(s_events, &ev, pdMS_TO_TICKS(30000)) != pdTRUE) {
-            /* раз в 30 с без событий: пишем батарею в лог */
-            if (++idle_cycles % 2 == 0) {
-                int mv = analog_battery_mv();
-                ESP_LOGI(TAG, "battery %d mV", mv);
-            }
-            continue;
-        }
+        if (xQueueReceive(s_events, &ev, pdMS_TO_TICKS(1000)) == pdTRUE) {
+            switch (ev.type) {
+            case EV_FRAME:
+                handle_frame(ev.value);
+                break;
 
-        switch (ev.type) {
-        case EV_FRAME:
-            handle_frame(ev.value);
-            break;
+            case EV_TARE:
+                display_event_tare(false);
+                if (s_have_value) {
+                    s_set.offset_cmm = s_cur_cmm;
+                    save();
+                }
+                send_text("TARE\n");
+                send_value();
+                break;
 
-        case EV_TARE:
-            if (s_have_value) {
-                s_set.offset_cmm = s_cur_cmm;
+            case EV_CLEAR_TARE:
+                display_event_tare(true);
+                s_set.offset_cmm = 0;
                 save();
+                send_text("TARE CLEARED\n");
+                send_value();
+                break;
+
+            case EV_TOGGLE_UNIT:
+                s_set.use_inch = !s_set.use_inch;
+                save();
+                send_value();
+                break;
+
+            case EV_TOGGLE_STREAM:
+                s_set.autostream = !s_set.autostream;
+                save();
+                send_text(s_set.autostream ? "AUTO ON\n" : "AUTO OFF\n");
+                break;
+
+            case EV_SEND_NOW:
+                send_value();
+                break;
+
+            case EV_STATUS:
+                send_status();
+                break;
+
+            case EV_BATTERY:
+                send_battery();
+                break;
+
+            case EV_BLE_SUBSCRIBED:
+                send_text("BLE-Caliper ready\n");
+                send_value();
+                break;
             }
-            send_text("TARE\n");
-            send_value();
-            break;
 
-        case EV_CLEAR_TARE:
-            s_set.offset_cmm = 0;
-            save();
-            send_text("TARE CLEARED\n");
-            send_value();
-            break;
-
-        case EV_TOGGLE_UNIT:
-            s_set.use_inch = !s_set.use_inch;
-            save();
-            send_value();
-            break;
-
-        case EV_TOGGLE_STREAM:
-            s_set.autostream = !s_set.autostream;
-            save();
-            send_text(s_set.autostream ? "AUTO ON\n" : "AUTO OFF\n");
-            break;
-
-        case EV_SEND_NOW:
-            send_value();
-            break;
-
-        case EV_STATUS:
-            send_status();
-            break;
-
-        case EV_BATTERY:
-            send_battery();
-            break;
-
-        case EV_BLE_SUBSCRIBED:
-            send_text("BLE-Caliper ready\n");
-            send_value();
-            break;
+            if (ev.type != EV_FRAME) { /* любое действие пользователя: показать и разбудить экран */
+                display_wake();
+                s_last_shown = s_cur_cmm - s_set.offset_cmm;
+                ui_refresh();
+            }
         }
+        housekeeping();
     }
 }
